@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Колесо баланса — онлайн тест</title>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- PDF export (html2canvas + jsPDF) -->
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0b0c10;
+      --card: #12141b;
+      --text: #e9ecf1;
+      --muted: #a8b0bf;
+      --line: rgba(255,255,255,.12);
+      --accent: #7aa7ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, "Noto Sans";
+      background: radial-gradient(1200px 800px at 20% 10%, rgba(122,167,255,.18), transparent 60%),
+                  radial-gradient(900px 700px at 80% 30%, rgba(255,255,255,.06), transparent 55%),
+                  var(--bg);
+      color: var(--text);
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 28px 18px 60px; }
+    header { display:flex; gap:16px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; }
+    h1 { margin: 0; font-size: 26px; letter-spacing:.2px; }
+    .sub { margin-top: 8px; color: var(--muted); max-width: 72ch; line-height: 1.45; }
+    .grid { display:grid; grid-template-columns: 1.1fr .9fr; gap: 16px; margin-top: 18px; }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: linear-gradient(180deg, rgba(255,255,255,.04), transparent 32%), var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 12px 30px rgba(0,0,0,.35);
+    }
+    .card h2 { margin: 0 0 10px; font-size: 16px; color: var(--text); }
+    .toolbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:flex-end; }
+    button {
+      appearance:none; border: 1px solid var(--line);
+      background: rgba(255,255,255,.06);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor:pointer;
+      font-weight: 600;
+    }
+    button:hover { border-color: rgba(255,255,255,.25); }
+    button.primary { background: rgba(122,167,255,.18); border-color: rgba(122,167,255,.35); }
+    button.danger { background: rgba(255,90,90,.12); border-color: rgba(255,90,90,.35); }
+
+    .rows { display:flex; flex-direction:column; gap: 10px; }
+    .row {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 12px 10px;
+      background: rgba(255,255,255,.03);
+    }
+    .rowTop { display:flex; gap:10px; justify-content:space-between; align-items:center; }
+    .label { font-weight: 650; }
+    .val { color: var(--muted); font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; margin-top: 10px; }
+    .note { color: var(--muted); font-size: 13px; line-height: 1.45; margin-top: 10px; }
+    .miniTable { width:100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+    .miniTable td { border-top: 1px solid var(--line); padding: 8px 6px; color: var(--muted); }
+    .miniTable td:last-child { text-align:right; color: var(--text); font-variant-numeric: tabular-nums; }
+    .footerHint { margin-top: 10px; color: var(--muted); font-size: 12px; }
+    .printArea {
+      /* эта область будет попадать в PDF */
+      padding: 16px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: rgba(0,0,0,.18);
+    }
+    .pdfTitle { margin: 0 0 6px; font-size: 18px; }
+    .pdfMeta { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Колесо баланса</h1>
+        <div class="sub">
+          Быстрый онлайн-тест: оцени 8 сфер жизни по шкале 0–10, получи “колесо” и скачай результат в PDF.
+        </div>
+      </div>
+      <div class="toolbar">
+        <button id="btnDemo">Заполнить пример</button>
+        <button id="btnReset" class="danger">Сбросить</button>
+        <button id="btnPdf" class="primary">Скачать PDF</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Оценки</h2>
+        <div id="sliders" class="rows"></div>
+        <div class="note">
+          Подсказка: 0 — “очень плохо/почти отсутствует”, 10 — “отлично/всё устраивает”.
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Результат</h2>
+
+        <!-- В PDF будем рендерить именно этот блок -->
+        <div id="printArea" class="printArea">
+          <h3 class="pdfTitle">Колесо баланса — результат</h3>
+          <p class="pdfMeta" id="pdfMeta"></p>
+
+          <canvas id="wheel" width="520" height="420" style="width:100%;max-width:520px;"></canvas>
+
+          <table class="miniTable" id="valuesTable"></table>
+          <div class="footerHint">Файл PDF формируется в браузере, данные никуда не отправляются.</div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+<script>
+  // === 1) НАСТРОЙКИ СФЕР (можешь менять названия) ===
+  const AREAS = [
+    { id: "health",   title: "Здоровье и энергия" },
+    { id: "family",   title: "Семья и близкие" },
+    { id: "love",     title: "Отношения" },
+    { id: "career",   title: "Карьера / дело" },
+    { id: "money",    title: "Финансы" },
+    { id: "growth",   title: "Развитие" },
+    { id: "rest",     title: "Отдых и ресурс" },
+    { id: "meaning",  title: "Смысл / внутренняя опора" },
+  ];
+
+  // Можно поставить стартовые значения 5, чтобы не было “пусто”.
+  const DEFAULT_VALUE = 5;
+
+  const STORAGE_KEY = "wheel_of_life_v1";
+
+  const $sliders = document.getElementById("sliders");
+  const $valuesTable = document.getElementById("valuesTable");
+  const $pdfMeta = document.getElementById("pdfMeta");
+
+  function nowStr() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2,"0");
+    return `${pad(d.getDate())}.${pad(d.getMonth()+1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch { return null; }
+  }
+
+  function saveState(state) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  function makeInitialState() {
+    const state = {};
+    for (const a of AREAS) state[a.id] = DEFAULT_VALUE;
+    return state;
+  }
+
+  let state = loadState() ?? makeInitialState();
+
+  // === UI: слайдеры ===
+  function renderSliders() {
+    $sliders.innerHTML = "";
+    for (const a of AREAS) {
+      const v = Number(state[a.id] ?? DEFAULT_VALUE);
+
+      const row = document.createElement("div");
+      row.className = "row";
+
+      row.innerHTML = `
+        <div class="rowTop">
+          <div class="label">${a.title}</div>
+          <div class="val"><span id="val-${a.id}">${v}</span> / 10</div>
+        </div>
+        <input
+          id="rng-${a.id}"
+          type="range"
+          min="0" max="10" step="1"
+          value="${v}"
+          aria-label="${a.title}"
+        />
+      `;
+
+      $sliders.appendChild(row);
+
+      const rng = row.querySelector(`#rng-${a.id}`);
+      const val = row.querySelector(`#val-${a.id}`);
+
+      rng.addEventListener("input", () => {
+        const nv = Number(rng.value);
+        state[a.id] = nv;
+        val.textContent = nv;
+        saveState(state);
+        updateChart();
+        renderTable();
+      });
+    }
+  }
+
+  // === Chart.js ===
+  const ctx = document.getElementById("wheel").getContext("2d");
+
+  const chart = new Chart(ctx, {
+    type: "radar",
+    data: {
+      labels: AREAS.map(a => a.title),
+      datasets: [{
+        label: "Оценка",
+        data: AREAS.map(a => Number(state[a.id] ?? DEFAULT_VALUE)),
+        borderWidth: 2,
+        pointRadius: 3,
+        pointHoverRadius: 5,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        r: {
+          min: 0,
+          max: 10,
+          ticks: { stepSize: 2 },
+          grid: { },
+          angleLines: { }
+        }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => `${ctx.label}: ${ctx.formattedValue} / 10`
+          }
+        }
+      }
+    }
+  });
+
+  function updateChart() {
+    chart.data.datasets[0].data = AREAS.map(a => Number(state[a.id] ?? DEFAULT_VALUE));
+    chart.update();
+    $pdfMeta.textContent = `Дата: ${nowStr()}`;
+  }
+
+  // === Таблица значений ===
+  function renderTable() {
+    const rows = AREAS.map(a => {
+      const v = Number(state[a.id] ?? DEFAULT_VALUE);
+      return `<tr><td>${a.title}</td><td>${v}</td></tr>`;
+    }).join("");
+
+    $valuesTable.innerHTML = `
+      <tbody>
+        ${rows}
+      </tbody>
+    `;
+  }
+
+  // === Кнопки ===
+  document.getElementById("btnReset").addEventListener("click", () => {
+    state = makeInitialState();
+    saveState(state);
+    renderSliders();
+    updateChart();
+    renderTable();
+  });
+
+  document.getElementById("btnDemo").addEventListener("click", () => {
+    // просто пример “неровного” колеса
+    const demo = [7, 6, 5, 8, 4, 7, 3, 6];
+    AREAS.forEach((a, i) => state[a.id] = demo[i]);
+    saveState(state);
+    renderSliders();
+    updateChart();
+    renderTable();
+  });
+
+  document.getElementById("btnPdf").addEventListener("click", async () => {
+    const el = document.getElementById("printArea");
+
+    // делаем снимок блока
+    const canvas = await html2canvas(el, {
+      scale: 2,
+      backgroundColor: null,
+      useCORS: true
+    });
+
+    const imgData = canvas.toDataURL("image/png");
+
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+
+    // Расчёт под A4
+    const pageW = 210;
+    const pageH = 297;
+    const margin = 10;
+
+    const imgW = pageW - margin * 2;
+    const imgH = (canvas.height * imgW) / canvas.width;
+
+    let y = margin;
+
+    if (imgH <= pageH - margin * 2) {
+      pdf.addImage(imgData, "PNG", margin, y, imgW, imgH);
+    } else {
+      // если высота больше страницы — режем на страницы
+      let remaining = imgH;
+      let srcY = 0;
+
+      while (remaining > 0) {
+        const sliceH = Math.min(remaining, pageH - margin * 2);
+        // создаём временный canvas-срез
+        const sliceCanvas = document.createElement("canvas");
+        sliceCanvas.width = canvas.width;
+        sliceCanvas.height = (sliceH * canvas.width) / imgW;
+
+        const sctx = sliceCanvas.getContext("2d");
+        sctx.drawImage(
+          canvas,
+          0, srcY * (canvas.width / imgW),
+          canvas.width, sliceCanvas.height,
+          0, 0,
+          canvas.width, sliceCanvas.height
+        );
+
+        const sliceData = sliceCanvas.toDataURL("image/png");
+        pdf.addImage(sliceData, "PNG", margin, margin, imgW, sliceH);
+
+        remaining -= sliceH;
+        srcY += sliceH;
+
+        if (remaining > 0) pdf.addPage();
+      }
+    }
+
+    pdf.save("koleso-balansa.pdf");
+  });
+
+  // init
+  renderSliders();
+  updateChart();
+  renderTable();
+</script>
+</body>
+</html>
